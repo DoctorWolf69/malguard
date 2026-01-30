@@ -1,10 +1,6 @@
 import argparse
 from pathlib import Path
-from scanner.scanner import scan_directory
-from scanner.hasher import compute_hash
-from scanner.matcher import load_signatures, is_malicious
-from scanner.quarantine import quarantine_file
-
+import scanner as sc
 
 def main():
     def ensure_directories(root: Path):
@@ -22,25 +18,49 @@ def main():
     parser.add_argument("--report", action="store_true", help = "Generate a scan report after completion.")
 
     args = parser.parse_args()
+
     root = Path(__file__).resolve().parent
+    logger = sc.get_logger(root)
+
+    signatures_db = sc.load_signatures(root)
+    signature_set = signatures_db.get(args.algo, set())
+
     quarantine_dir = root / "quarantine"
 
-    files = scan_directory(args.path, args.recursive)
+    files = sc.scan_directory(args.path, args.recursive)
+    logger.info(f"Scanning {len(files)} files...\n")
 
-    print(f"Scanning {len(files)} files...\n")
+    results = {
+        "scanned": 0,
+        "infected": [],
+        "errors": []
+    }
 
     for f in files:
-        file_hash = compute_hash(f, args.algo)
+        try:
+            file_hash = sc.compute_hash(f, args.algo)
+            results["scanned"] += 1
+        except Exception as e:
+            logger.error(f"Hash failed for {f}: {e}")
+            results["errors"].append({"file": f, "error": str(e)})
+            continue
 
-        if is_malicious(file_hash, signature_set):
-            print(f"[INFECTED] {f}")
+        if sc.is_malicious(file_hash, signature_set):
+            # print(f"[INFECTED] {f}")
+            results["infected"].append(f)
+            logger.warning(f"INFECTED: {f}")
 
             if args.quarantine and not args.dry_run:
-                new_path = quarantine_file(f, quarantine_dir)
-                print(f"   → Quarantined to {new_path}")
+                new_path = sc.quarantine_file(f, quarantine_dir)
+                logger.info(f"Quarantined {f} -> {new_path}")
 
         else:
-            print(f"[CLEAN] {f}")
+            # print(f"[CLEAN] {f}")
+            logger.info(f"CLEAN: {f}")
+
+    if args.report:
+        sc.save_report(root, results)
+        print("Report saved to reports/last_scan.json")
 
 
 if __name__ == "__main__":

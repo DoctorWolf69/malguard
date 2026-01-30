@@ -1,6 +1,7 @@
 import argparse
 from pathlib import Path
 from scanner.scanner import scan_directory
+from scanner.hasher import compute_hash
 
 def main():
     def ensure_directories(root: Path):
@@ -21,13 +22,12 @@ def main():
     root = Path(__file__).resolve().parent
     ensure_directories(root)
 
-    files_to_scan = scan_directory(Path(args.path), args.recursive)
-
-    files = scan_directory(Path(args.path), args.recursive)
+    files = scan_directory(args.path, args.recursive)
     print(f"Found {len(files)} files")
 
     for f in files:
-        print(f)
+        file_hash = compute_hash(f, args.algo)
+        print(f"{f} -> {file_hash}")
 
 if __name__ == "__main__":
     main()

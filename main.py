@@ -2,6 +2,9 @@ import argparse
 from pathlib import Path
 from scanner.scanner import scan_directory
 from scanner.hasher import compute_hash
+from scanner.matcher import load_signatures, is_malicious
+from scanner.quarantine import quarantine_file
+
 
 def main():
     def ensure_directories(root: Path):
@@ -20,14 +23,25 @@ def main():
 
     args = parser.parse_args()
     root = Path(__file__).resolve().parent
-    ensure_directories(root)
+    quarantine_dir = root / "quarantine"
 
     files = scan_directory(args.path, args.recursive)
-    print(f"Found {len(files)} files")
+
+    print(f"Scanning {len(files)} files...\n")
 
     for f in files:
         file_hash = compute_hash(f, args.algo)
-        print(f"{f} -> {file_hash}")
+
+        if is_malicious(file_hash, signature_set):
+            print(f"[INFECTED] {f}")
+
+            if args.quarantine and not args.dry_run:
+                new_path = quarantine_file(f, quarantine_dir)
+                print(f"   → Quarantined to {new_path}")
+
+        else:
+            print(f"[CLEAN] {f}")
+
 
 if __name__ == "__main__":
     main()

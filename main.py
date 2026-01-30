@@ -1,6 +1,13 @@
 import argparse
+from pathlib import Path
+from scanner.scanner import scan_directory
 
 def main():
+    def ensure_directories(root: Path):
+        for folder in ['logs', 'quarantine', 'reports']:
+            dir_path = root / folder
+            dir_path.mkdir(parents=True, exist_ok=True)
+
     parser = argparse.ArgumentParser(description = "A simple malware scanner tool.")
     parser.add_argument("--path", required = True, help = "Path to the file or directory to scan.")
     parser.add_argument("--recursive", action = "store_true", help = "Recursively scan directories.")
@@ -11,10 +18,16 @@ def main():
     parser.add_argument("--report", action="store_true", help = "Generate a scan report after completion.")
 
     args = parser.parse_args()
+    root = Path(__file__).resolve().parent
+    ensure_directories(root)
 
-    print("Parsed arguments:")
-    for k, v in vars(args).items():
-        print(f"{k}: {v}")
+    files_to_scan = scan_directory(Path(args.path), args.recursive)
+
+    files = scan_directory(Path(args.path), args.recursive)
+    print(f"Found {len(files)} files")
+
+    for f in files:
+        print(f)
 
 if __name__ == "__main__":
     main()

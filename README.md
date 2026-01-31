@@ -33,10 +33,12 @@ git clone https://github.com/yourusername/mal-guard.git
 cd mal-guard
 ```
 
-2. Install dependencies:
+2. Install the package:
 ```bash
-pip install requests
+pip install -e .
 ```
+
+This will install `mal-guard` as a CLI tool along with its dependencies.
 
 3. (Optional) Set up VirusTotal API key:
 ```bash
@@ -100,13 +102,20 @@ mal-guard --path . --signatures /path/to/custom_signatures.json --algo sha256
 
 ```
 mal-guard/
-├── main.py                      # CLI entry point
-├── scanner/
-│   ├── __init__.py             # Package exports
-│   ├── core.py                 # Scanning and hashing logic
-│   └── utils.py                # Utilities (logging, reports, API, cache)
-├── signatures/
-│   └── malware_signatures.json # Malware hash database
+├── pyproject.toml               # Package configuration
+├── README.md                    # Documentation
+└── mal_guard/                   # Main package
+    ├── __init__.py
+    ├── main.py                  # CLI entry point
+    ├── scanner/
+    │   ├── __init__.py          # Package exports
+    │   ├── core.py              # Scanning and hashing logic
+    │   └── utils.py             # Utilities (logging, reports, API, cache)
+    └── signatures/
+        ├── __init__.py
+        └── malware_signatures.json  # Malware hash database
+
+Runtime directories (created automatically):
 ├── logs/
 │   └── scanner.log            # Scan logs
 ├── reports/

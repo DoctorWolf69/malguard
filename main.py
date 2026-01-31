@@ -1,66 +1,136 @@
 import argparse
+import os
+import time
 from pathlib import Path
-import scanner as sc
+
+from scanner.core import (
+    scan_directory,
+    load_signatures,
+    parallel_hash_scan,
+    signature_hit,
+    heuristic_flags,
+)
+from scanner.utils import (
+    ensure_directories,
+    get_logger,
+    quarantine_file,
+    save_report,
+    vt_lookup_file_report,
+    load_cache,
+    save_cache,
+)
+
 
 def main():
-    def ensure_directories(root: Path):
-        for folder in ['logs', 'quarantine', 'reports']:
-            dir_path = root / folder
-            dir_path.mkdir(parents=True, exist_ok=True)
+    parser = argparse.ArgumentParser(description="Signature based heuristic antivirus scanner")
 
-    parser = argparse.ArgumentParser(description = "A simple malware scanner tool.")
-    parser.add_argument("--path", required = True, help = "Path to the file or directory to scan.")
-    parser.add_argument("--recursive", action = "store_true", help = "Recursively scan directories.")
-    parser.add_argument("--algo", choices = ['sha1', 'sha256', 'md5'], default = 'sha256', help = "Hashing algorithm to use for scanning.")
-    parser.add_argument("--signatures", help = "Path to the malware signatures database (optional).")
-    parser.add_argument("--dry-run", action = "store_true", help = "Perform a dry run without making any changes.")
-    parser.add_argument("--quarantine", action = "store_true", help = "Quarantine detected malware files.")
-    parser.add_argument("--report", action="store_true", help = "Generate a scan report after completion.")
+    parser.add_argument("--path", required=True, help="Directory to scan")
+    parser.add_argument("--recursive", action="store_true", help="Scan subfolders")
+    parser.add_argument("--algo", choices=["sha256", "md5", "sha1"], default="sha256")
+    parser.add_argument("--multi-hash", action="store_true", help="Use all hash algorithms")
+    parser.add_argument("--threads", type=int, default=4)
+
+    parser.add_argument("--signatures", help="Custom malware signature DB path")
+
+    parser.add_argument("--heuristics", action="store_true", help="Enable heuristic detection")
+    parser.add_argument("--vt", action="store_true", help="Enable VirusTotal lookup")
+    parser.add_argument("--vt-api-key", help="VirusTotal API key")
+    parser.add_argument("--vt-min-malicious", type=int, default=1)
+
+    parser.add_argument("--quarantine", action="store_true")
+    parser.add_argument("--dry-run", action="store_true")
+    parser.add_argument("--report", action="store_true")
+    parser.add_argument("--incremental", action="store_true", help="Skip unchanged files")
 
     args = parser.parse_args()
 
     root = Path(__file__).resolve().parent
-    logger = sc.get_logger(root)
+    ensure_directories(root)
 
-    signatures_db = sc.load_signatures(root)
-    signature_set = signatures_db.get(args.algo, set())
+    logger = get_logger(root)
 
+    vt_key = args.vt_api_key or os.getenv("VT_API_KEY")
+    if args.vt and not vt_key:
+        raise RuntimeError("VirusTotal enabled but API key not provided")
+
+    sigs_by_algo = load_signatures(root, args.signatures)
+
+    algorithms = ["sha256", "md5", "sha1"] if args.multi_hash else [args.algo]
+    signature_sets = {a: sigs_by_algo.get(a, set()) for a in algorithms}
+
+    files = scan_directory(args.path, args.recursive)
     quarantine_dir = root / "quarantine"
 
-    files = sc.scan_directory(args.path, args.recursive)
-    logger.info(f"Scanning {len(files)} files...\n")
+    logger.info("Scan started path=%s files=%d", args.path, len(files))
 
     results = {
         "scanned": 0,
         "infected": [],
-        "errors": []
+        "suspicious": [],
+        "vt_flagged": [],
+        "errors": [],
+        "config": vars(args),
     }
 
-    for f in files:
-        try:
-            file_hash = sc.compute_hash(f, args.algo)
-            results["scanned"] += 1
-        except Exception as e:
-            logger.error(f"Hash failed for {f}: {e}")
-            results["errors"].append({"file": f, "error": str(e)})
+    start = time.time()
+
+    cache = load_cache(root) if args.incremental else None
+    scan_results = parallel_hash_scan(files, algorithms, args.threads, cache=cache, use_cache=args.incremental)
+
+    for file_path, hash_data in scan_results:
+        results["scanned"] += 1
+
+        if "error" in hash_data:
+            logger.error("HASH_FAIL %s", file_path)
+            results["errors"].append({"file": file_path, "error": hash_data["error"]})
             continue
 
-        if sc.is_malicious(file_hash, signature_set):
-            # print(f"[INFECTED] {f}")
-            results["infected"].append(f)
-            logger.warning(f"INFECTED: {f}")
+        infected = signature_hit(hash_data, signature_sets)
+
+        heur = heuristic_flags(file_path) if args.heuristics else []
+
+        vt_info = None
+        vt_bad = False
+
+        if args.vt:
+            sha256 = hash_data.get("sha256")
+            if sha256:
+                vt_info = vt_lookup_file_report(sha256, vt_key)
+                if vt_info and vt_info.get("malicious", 0) >= args.vt_min_malicious:
+                    vt_bad = True
+
+        if infected or vt_bad:
+            print(f"[INFECTED] {file_path}")
+            logger.warning("INFECTED %s", file_path)
+
+            entry = {"file": file_path, "hashes": hash_data, "vt": vt_info}
+            results["infected"].append(entry)
 
             if args.quarantine and not args.dry_run:
-                new_path = sc.quarantine_file(f, quarantine_dir)
-                logger.info(f"Quarantined {f} -> {new_path}")
+                try:
+                    dest = quarantine_file(file_path, quarantine_dir)
+                    entry["quarantined_to"] = dest
+                except Exception as e:
+                    results["errors"].append({"file": file_path, "error": str(e)})
+
+        elif heur:
+            print(f"[SUSPICIOUS] {file_path} :: {', '.join(heur)}")
+            results["suspicious"].append({"file": file_path, "reasons": heur})
 
         else:
-            # print(f"[CLEAN] {f}")
-            logger.info(f"CLEAN: {f}")
+            print(f"[CLEAN] {file_path}")
+
+    results["duration_seconds"] = round(time.time() - start, 3)
+
+    if args.incremental and cache is not None:
+        save_cache(root, cache)
 
     if args.report:
-        sc.save_report(root, results)
+        save_report(root, results)
         print("Report saved to reports/last_scan.json")
+
+    logger.info("Scan finished scanned=%d infected=%d suspicious=%d errors=%d",
+                results["scanned"], len(results["infected"]), len(results["suspicious"]), len(results["errors"]))
 
 
 if __name__ == "__main__":

@@ -29,7 +29,7 @@ A lightweight, signature-based antivirus scanner with heuristic detection and Vi
 
 1. Clone the repository:
 ```bash
-git clone https://github.com/yourusername/mal-guard.git
+git clone https://github.com/DoctorWolf69/malguard.git
 cd mal-guard
 ```
 
@@ -197,16 +197,6 @@ This dramatically improves scan times for large directories with few changes.
 - VirusTotal API key should be kept secure
 - Quarantined files are moved, not encrypted
 - Always verify detections before taking action
-
-## Contributing
-
-Contributions are welcome! Please:
-
-1. Fork the repository
-2. Create a feature branch (`git checkout -b feature/amazing-feature`)
-3. Commit your changes (`git commit -m 'Add amazing feature'`)
-4. Push to the branch (`git push origin feature/amazing-feature`)
-5. Open a Pull Request
 
 ## License
 

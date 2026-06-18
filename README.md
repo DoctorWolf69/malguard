@@ -30,7 +30,7 @@ A lightweight, signature-based antivirus scanner with heuristic detection and Vi
 1. Clone the repository:
 ```bash
 git clone https://github.com/DoctorWolf69/malguard.git
-cd mal-guard
+cd malguard
 ```
 
 2. Install the package:
@@ -200,7 +200,7 @@ This dramatically improves scan times for large directories with few changes.
 
 ## License
 
-This project is licensed under the MIT License - see the [LICENSE](LICENSE) file for details.
+This project is licensed under the MIT License.
 
 ## Acknowledgments
 

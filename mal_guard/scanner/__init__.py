@@ -15,6 +15,5 @@ from mal_guard.scanner.utils import (
     vt_lookup_file_report,
     load_cache,
     save_cache,
-    needs_rescan,
     RateLimiter,
 )

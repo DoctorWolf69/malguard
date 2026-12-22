@@ -1,5 +1,6 @@
 from pathlib import Path
 import hashlib
+import sys
 import json
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from importlib import resources
@@ -10,8 +11,8 @@ def scan_directory(path: str, recursive: bool) -> list[str]:
 
     if not base.exists():
         raise FileNotFoundError(f"Path not found: {path}")
-    if not base.is_dir():
-        raise NotADirectoryError(f"Not a directory: {path}")
+    if base.is_file():
+        return [str(base)]
 
     files = []
 
@@ -55,7 +56,7 @@ def compute_hash(file_path: str, algorithm="sha256") -> str:
     return h.hexdigest()
 
 
-def load_signatures(project_root: Path, signatures_path=None):
+def load_signatures(signatures_path=None):
     if signatures_path:
         sig_file = Path(signatures_path)
 
@@ -104,7 +105,7 @@ def heuristic_flags(file_path: str) -> list[str]:
         size = p.stat().st_size
         if ext in {"ps1", "js", "bat"} and size > 2_000_000:
             reasons.append("large-script")
-    except:
+    except OSError:
         pass
 
     return reasons
@@ -112,7 +113,7 @@ def heuristic_flags(file_path: str) -> list[str]:
 
 def _progress(done, total):
     pct = (done / total) * 100 if total else 100
-    print(f"\rScanning {done}/{total} ({pct:.1f}%)", end="")
+    print(f"\rScanning {done}/{total} ({pct:.1f}%)", end="", file=sys.stderr, flush=True)
 
 
 def parallel_hash_scan(files, algorithms, threads=4, cache=None, use_cache=False):
@@ -128,7 +129,7 @@ def parallel_hash_scan(files, algorithms, threads=4, cache=None, use_cache=False
                     current_mtime = int(Path(fp).stat().st_mtime)
                     if current_mtime == cached_entry.get("mtime"):
                         return (fp, cached_hashes, True)
-                except:
+                except OSError:
                     pass
 
         hashes = {}
@@ -139,7 +140,7 @@ def parallel_hash_scan(files, algorithms, threads=4, cache=None, use_cache=False
             try:
                 mtime = int(Path(fp).stat().st_mtime)
                 cache[str(Path(fp).resolve())] = {"mtime": mtime, "hashes": hashes}
-            except:
+            except OSError:
                 pass
 
         return (fp, hashes, False)
@@ -155,14 +156,11 @@ def parallel_hash_scan(files, algorithms, threads=4, cache=None, use_cache=False
             _progress(done, total)
 
             try:
-                result = fut.result()
-                if len(result) == 3:
-                    fp, hashes, cached = result
-                    results.append((fp, hashes))
-                else:
-                    results.append(result)
+                fp, hashes, _cached = fut.result()
+                results.append((fp, hashes))
             except Exception as e:
                 results.append((futures[fut], {"error": str(e)}))
 
-    print()
+    if total:
+        print(file=sys.stderr)
     return results

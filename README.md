@@ -1,6 +1,12 @@
 # Mal Guard
 
+[![test](https://github.com/DoctorWolf69/malguard/actions/workflows/test.yml/badge.svg)](https://github.com/DoctorWolf69/malguard/actions/workflows/test.yml)
+
 A lightweight, signature-based antivirus scanner with heuristic detection and VirusTotal integration.
+
+![demo](docs/demo.gif)
+
+The demo scans the harmless [EICAR test file](https://www.eicar.org/download-anti-malware-testfile/), which every antivirus is built to detect. Mal Guard ships its hashes so you can check detection without touching real malware.
 
 ## Features
 
@@ -20,33 +26,31 @@ A lightweight, signature-based antivirus scanner with heuristic detection and Vi
 
 ## Installation
 
-### Prerequisites
+Requires Python 3.10 or higher.
 
-- Python 3.10 or higher
-- pip package manager
+```bash
+pipx install git+https://github.com/DoctorWolf69/malguard.git
+# or
+pip install git+https://github.com/DoctorWolf69/malguard.git
+```
 
-### Setup
+This installs the `mal-guard` command.
 
-1. Clone the repository:
+For development:
 ```bash
 git clone https://github.com/DoctorWolf69/malguard.git
 cd malguard
+pip install -e . pytest
+pytest
 ```
 
-2. Install the package:
-```bash
-pip install -e .
-```
-
-This will install `mal-guard` as a CLI tool along with its dependencies.
-
-3. (Optional) Set up VirusTotal API key:
+(Optional) VirusTotal lookups need a free API key, read from the `VT_API_KEY` environment variable:
 ```bash
 # Linux/Mac
 export VT_API_KEY="your_api_key_here"
 
-# Windows
-set VT_API_KEY=your_api_key_here
+# Windows PowerShell
+$env:VT_API_KEY="your_api_key_here"
 ```
 
 ## Usage
@@ -61,7 +65,7 @@ mal-guard --path /path/to/scan --recursive
 
 **Full scan with all features:**
 ```bash
-mal-guard --path . --recursive --multi-hash --heuristics --vt --vt-api-key YOUR_KEY --quarantine --report
+mal-guard --path . --recursive --multi-hash --heuristics --vt --quarantine --report
 ```
 
 **Incremental scan (skip unchanged files):**
@@ -83,7 +87,7 @@ mal-guard --path . --signatures /path/to/custom_signatures.json --algo sha256
 
 | Option | Description |
 |--------|-------------|
-| `--path PATH` | Directory to scan (required) |
+| `--path PATH` | File or directory to scan (required) |
 | `--recursive` | Scan subdirectories recursively |
 | `--algo ALGO` | Hash algorithm: `sha256`, `md5`, or `sha1` (default: `sha256`) |
 | `--multi-hash` | Use all hash algorithms |
@@ -95,8 +99,19 @@ mal-guard --path . --signatures /path/to/custom_signatures.json --algo sha256
 | `--vt-min-malicious N` | Minimum malicious votes threshold (default: 1) |
 | `--quarantine` | Move infected files to quarantine |
 | `--dry-run` | Simulate actions without making changes |
-| `--report` | Generate JSON report in `reports/last_scan.json` |
+| `--report` | Generate JSON report in `.malguard/reports/last_scan.json` |
 | `--incremental` | Skip unchanged files using cache |
+| `--out DIR` | Folder for logs, reports, quarantine and cache (default: `./.malguard`) |
+
+### Exit codes
+
+| Code | Meaning |
+|------|---------|
+| `0` | No infected files found |
+| `1` | At least one infected file found |
+| `2` | Bad arguments (missing path, missing API key, ...) |
+
+This makes it usable in scripts and CI, e.g. `mal-guard --path uploads/ || echo "malware found"`.
 
 ## Project Structure
 
@@ -115,13 +130,15 @@ mal-guard/
         ├── __init__.py
         └── malware_signatures.json  # Malware hash database
 
-Runtime directories (created automatically):
-├── logs/
-│   └── scanner.log            # Scan logs
-├── reports/
-│   └── last_scan.json         # Latest scan report
-├── quarantine/                # Quarantined files
-└── .cache.json               # Incremental scan cache
+tests/test_scan.py               # pytest suite (run in GitHub Actions)
+docs/demo.tape                   # VHS script that renders docs/demo.gif
+
+Runtime directory (created in the current folder, change with --out):
+.malguard/
+├── logs/scanner.log             # Scan logs
+├── reports/last_scan.json       # Latest scan report
+├── quarantine/                  # Quarantined files
+└── .cache.json                  # Incremental scan cache
 ```
 
 ## Signature Database Format
@@ -158,6 +175,7 @@ Scan reports are generated in JSON format with the following structure:
     "total_infected": 0,
     "total_suspicious": 2,
     "total_vt_flagged": 0,
+    "total_vt_skipped": 0,
     "total_errors": 0,
     "clean_files": 102,
     "duration_seconds": 2.345
@@ -166,6 +184,7 @@ Scan reports are generated in JSON format with the following structure:
     "infected": [],
     "suspicious": [],
     "vt_flagged": [],
+    "vt_skipped": [],
     "errors": []
   },
   "config": {}
@@ -178,7 +197,7 @@ VirusTotal API calls are automatically rate-limited to:
 - **4 requests per minute**
 - **500 requests per day**
 
-When limits are exceeded, files are marked as skipped and scanning continues.
+When limits are exceeded, files are listed under `vt_skipped` in the report, a warning is printed, and scanning continues. Hash signatures and heuristics still apply to skipped files. The API key is never written to the report.
 
 ## Incremental Scanning
 

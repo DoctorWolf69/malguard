@@ -4,7 +4,7 @@
 
 A lightweight, signature-based antivirus scanner with heuristic detection and VirusTotal integration.
 
-![demo](docs/demo.gif)
+![demo](https://raw.githubusercontent.com/DoctorWolf69/malguard/main/docs/demo.gif)
 
 The demo scans the harmless [EICAR test file](https://www.eicar.org/download-anti-malware-testfile/), which every antivirus is built to detect. Mal Guard ships its hashes so you can check detection without touching real malware.
 

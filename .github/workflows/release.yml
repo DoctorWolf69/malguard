@@ -1,0 +1,22 @@
+name: release
+
+# Push a tag like v0.2.0 to build and upload to PyPI.
+# Uses PyPI Trusted Publishing, so no API token is stored anywhere.
+on:
+  push:
+    tags: ["v*"]
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    environment: pypi
+    permissions:
+      id-token: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install build pytest . && pytest -q
+      - run: python -m build
+      - uses: pypa/gh-action-pypi-publish@release/v1
